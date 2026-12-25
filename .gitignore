@@ -20,3 +20,8 @@ node_modules/
 # OS
 .DS_Store
 Thumbs.db
+
+# Fork maintenance
+.ruff_cache/
+upstream-review-report.md
+dependency-freshness-report.md
