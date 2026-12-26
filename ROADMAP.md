@@ -4,7 +4,7 @@
 
 ## 現況
 
-`google-gemini/demolab` 的 Windows 維護 fork，2026-12-26 建立。上游審到 `19edd06`、PR #18、issue #14。沒有發行版，也沒有安裝到任何 AI 助理。
+`google-gemini/demolab` 的 Windows 維護 fork，2026-12-26 建立。上游審到 `19edd06`、PR #18、issue #17。沒有發行版，也沒有安裝到任何 AI 助理。
 
 ## 近期：可以直接動手
 
