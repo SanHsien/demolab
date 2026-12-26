@@ -4,7 +4,7 @@
 
 ## 現況
 
-`google-gemini/demolab` 的 Windows 維護 fork，2026-12-26 建立。上游審到 `19edd06`、PR #16、issue #14。沒有發行版，也沒有安裝到任何 AI 助理。
+`google-gemini/demolab` 的 Windows 維護 fork，2026-12-26 建立。上游審到 `19edd06`、PR #18、issue #14。沒有發行版，也沒有安裝到任何 AI 助理。
 
 ## 近期：可以直接動手
 
@@ -14,7 +14,7 @@
 
 | 項目 | 觸發條件 | 驗收方式 | 建議執行者 | 證據 |
 | --- | --- | --- | --- | --- |
-| 收掉已採用的上游 PR（#3 #6 #7 #13 #15 #16） | 上游合併或改用別的做法 | 同步後以上游為準，`FORK.md` 對應列刪除，檢查全綠 | Claude | [`docs/DECISIONS.md`](docs/DECISIONS.md) |
+| 收掉已採用的上游 PR（#3 #6 #7 #13 #15 #16 #18） | 上游合併或改用別的做法 | 同步後以上游為準，`FORK.md` 對應列刪除，檢查全綠 | Claude | [`docs/DECISIONS.md`](docs/DECISIONS.md) |
 | 評估新技能 `animated-explainer`（#11）、`reel-maker`（#9） | 上游合併 | 讀完內容並通過安全掃描，再隨同步收進來 | Claude | 同上 |
 | 實際呼叫 Gemini 產圖驗證腳本 | 維護者要使用這兩個技能，並同意產生的費用 | `nb3.py` 與 `layer_pipeline.mjs generate` 各成功產出一張圖 | Claude | [`REVIEW.md`](REVIEW.md) |
 

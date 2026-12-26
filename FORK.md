@@ -14,7 +14,7 @@ fork 自 [`google-gemini/demolab`](https://github.com/google-gemini/demolab)，�
 | `skills/nano-banana-parallax` | 上游 PR #6（說明檔縮到截斷上限以下）、#7（Windows 路徑大小寫、顏色格式、單張截圖失敗不中斷，附測試） |
 | `skills/gemini-frontend-design` | 上游 PR #3（中日韓、阿拉伯等文字的行高與字距） |
 | `skills/research-visuals` | 上游 PR #16（多個 SVG 不再互相覆蓋、思考強度預設值對齊說明） |
-| `skills/deep-research` | 上游 PR #13 的一部分（引文要附實際讀過的網址） |
+| `skills/deep-research` | 上游 PR #13 的一部分（引文要附實際讀過的網址）、PR #18（非英文主題也用使用者的語言搜尋） |
 | `README.md`、`README.en.md` | 中文主檔；上游英文原文移到 `README.en.md`，含 PR #15 的執行需求 |
 | `AGENTS.md`、`NOTICE.md`、`docs/`、`tools/`、`.github/workflows/` 等 | 本 fork 的維護設定 |
 
