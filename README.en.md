@@ -63,7 +63,7 @@ Two skills ship scripts that need a runtime beyond the agent CLI:
 - `nano-banana-parallax` — Node.js 22+ (`skills/nano-banana-parallax/scripts/package.json`
   pins `"node": ">=22.0.0"`). Before running the pipeline or QA commands, install
   its dependencies once: `cd skills/nano-banana-parallax/scripts && npm install && npx playwright install chromium`.
-- `research-visuals` — the bundled `skills/research-visuals/scripts/nb3.py` helper needs Python 3 and a
+- `research-visuals` — the bundled `skills/research-visuals/scripts/nb3.py` helper needs Python 3.10+ and a
   `GEMINI_API_KEY` (without an image tool or API key, the skill renders visuals as code).
 
 `deep-research` and `gemini-frontend-design` are prompt-only and need no extra runtime.
@@ -129,6 +129,8 @@ codex plugin marketplace add https://github.com/google-gemini/demolab
 # Install the plugin
 codex plugin add demolab@demolab
 ```
+
+For this fork's `nb3.py`, choose a new `--out` path for each run. An existing output path stops the request before it is sent. Additional filenames depend on the response. If one already exists, the script preserves existing files, but the request may still incur a charge.
 
 ## More info
 
