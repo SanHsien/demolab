@@ -64,6 +64,11 @@ def _validate_output_argument(output: pathlib.Path, input_path: pathlib.Path | N
       raise SystemExit(f"--out must differ from {label}: {output}")
 
 
+def _validate_explicit_output(output: pathlib.Path) -> None:
+  if os.path.lexists(output):
+    raise SystemExit(f"Output file already exists: {output}")
+
+
 def _decode_image(item: dict, number: int) -> tuple[str, bytes]:
   encoded = item.get("data")
   if not isinstance(encoded, str) or not encoded:
@@ -130,12 +135,14 @@ def _write_outputs(outputs: list[tuple[pathlib.Path, bytes]]) -> list[str]:
         created.append(destination)
         stream.write(raw)
   except OSError as exc:
+    cleanup_failures = []
     for destination in reversed(created):
       try:
         destination.unlink()
       except OSError:
-        pass
-    raise SystemExit(f"Unable to write image output: {exc}") from exc
+        cleanup_failures.append(str(destination))
+    cleanup = f"; unable to clean up: {', '.join(cleanup_failures)}" if cleanup_failures else ""
+    raise SystemExit(f"Unable to write image output: {exc}{cleanup}") from exc
   return [str(destination) for destination, _ in outputs]
 
 
@@ -167,6 +174,7 @@ def main() -> None:
   if args.mode == "upscale" and args.prompt:
     raise SystemExit("upscale takes image-only input; omit --prompt")
   _validate_output_argument(args.out, args.input, args.mask)
+  _validate_explicit_output(args.out)
 
   inputs = []
   if args.mask:

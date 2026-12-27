@@ -80,8 +80,7 @@ def test_nb3_keeps_every_svg_of_one_response(tmp_path, monkeypatch) -> None:
 @pytest.mark.parametrize("bad_data", ["", "%%%not-base64%%%", None])
 def test_nb3_rejects_bad_image_before_writing(bad_data, tmp_path, monkeypatch) -> None:
     nb3 = load_nb3()
-    output = tmp_path / "art.svg"
-    output.write_bytes(b"keep me")
+    output = tmp_path / "new" / "art.svg"
     content = [
         {"type": "image", "mime_type": "image/svg+xml", "data": base64.b64encode(b"new").decode()},
         {"type": "image", "mime_type": "image/svg+xml", "data": bad_data},
@@ -92,8 +91,24 @@ def test_nb3_rejects_bad_image_before_writing(bad_data, tmp_path, monkeypatch) -
     with pytest.raises(SystemExit, match="base64"):
         nb3.main()
 
+    assert not output.exists()
+    assert not output.parent.exists()
+
+
+def test_nb3_rejects_existing_explicit_output_before_api_call(tmp_path, monkeypatch) -> None:
+    nb3 = load_nb3()
+    output = tmp_path / "art.png"
+    output.write_bytes(b"keep me")
+    calls = []
+    monkeypatch.setattr(nb3.urllib.request, "urlopen", lambda *args, **kwargs: calls.append(True))
+    monkeypatch.setenv("GEMINI_API_KEY", "placeholder-not-a-key")
+    monkeypatch.setattr(sys, "argv", ["nb3.py", "generate", "--prompt", "x", "--out", str(output)])
+
+    with pytest.raises(SystemExit, match="already exists"):
+        nb3.main()
+
+    assert calls == []
     assert output.read_bytes() == b"keep me"
-    assert not (tmp_path / "art_2.svg").exists()
 
 
 def test_nb3_validates_all_destinations_before_writing(tmp_path, monkeypatch) -> None:
@@ -167,3 +182,56 @@ def test_nb3_rejects_mask_alias_before_api_call(tmp_path, monkeypatch) -> None:
 
     assert calls == []
     assert mask_path.read_bytes() == b"mask"
+
+
+def test_nb3_cleans_first_output_when_second_write_fails(tmp_path, monkeypatch) -> None:
+    nb3 = load_nb3()
+    output = tmp_path / "art.png"
+    second = tmp_path / "art_2.png"
+    content = [
+        {"type": "image", "mime_type": "image/png", "data": base64.b64encode(b"one").decode()},
+        {"type": "image", "mime_type": "image/png", "data": base64.b64encode(b"two").decode()},
+    ]
+    mock_nb3_response(nb3, monkeypatch, content)
+    original_open = Path.open
+
+    def open_with_failure(path, *args, **kwargs):
+        if path == second:
+            raise OSError("simulated disk full")
+        return original_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", open_with_failure)
+    monkeypatch.setattr(sys, "argv", ["nb3.py", "generate", "--prompt", "x", "--out", str(output)])
+
+    with pytest.raises(SystemExit, match="Unable to write image output"):
+        nb3.main()
+
+    assert not output.exists()
+    assert not second.exists()
+
+
+def test_nb3_reports_cleanup_failure_path(tmp_path, monkeypatch) -> None:
+    nb3 = load_nb3()
+    first = tmp_path / "one.png"
+    second = tmp_path / "two.png"
+    original_open = Path.open
+    original_unlink = Path.unlink
+
+    def open_with_failure(path, *args, **kwargs):
+        if path == second:
+            raise OSError("simulated disk full")
+        return original_open(path, *args, **kwargs)
+
+    def unlink_with_failure(path, *args, **kwargs):
+        if path == first:
+            raise OSError("simulated lock")
+        return original_unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", open_with_failure)
+    monkeypatch.setattr(Path, "unlink", unlink_with_failure)
+
+    with pytest.raises(SystemExit) as error:
+        nb3._write_outputs([(first, b"one"), (second, b"two")])
+
+    assert str(first) in str(error.value)
+    assert first.exists()
