@@ -46,17 +46,26 @@ def test_files_a_skill_links_to_exist(path: Path) -> None:
     assert [target for target in files if not (path.parent / target).exists()] == []
 
 
-def test_nb3_keeps_every_svg_of_one_response(tmp_path, monkeypatch) -> None:
+def load_nb3():
     spec = importlib.util.spec_from_file_location("nb3", ROOT / "skills/research-visuals/scripts/nb3.py")
     nb3 = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(nb3)
+    return nb3
+
+
+def mock_nb3_response(nb3, monkeypatch, content) -> None:
+    reply = json.dumps({"steps": [{"type": "model_output", "content": content}]}).encode()
+    monkeypatch.setattr(nb3.urllib.request, "urlopen", lambda *args, **kwargs: io.BytesIO(reply))
+    monkeypatch.setenv("GEMINI_API_KEY", "placeholder-not-a-key")
+
+
+def test_nb3_keeps_every_svg_of_one_response(tmp_path, monkeypatch) -> None:
+    nb3 = load_nb3()
     images = [("image/svg+xml", b"<svg>1</svg>"), ("image/svg+xml", b"<svg>2</svg>"), ("image/png", b"png")]
     content = [
         {"type": "image", "mime_type": mime, "data": base64.b64encode(data).decode()} for mime, data in images
     ]
-    reply = json.dumps({"steps": [{"type": "model_output", "content": content}]}).encode()
-    monkeypatch.setattr(nb3.urllib.request, "urlopen", lambda *args, **kwargs: io.BytesIO(reply))
-    monkeypatch.setenv("GEMINI_API_KEY", "placeholder-not-a-key")
+    mock_nb3_response(nb3, monkeypatch, content)
     monkeypatch.setattr(sys, "argv", ["nb3.py", "svg", "--prompt", "x", "--out", str(tmp_path / "art.svg")])
 
     nb3.main()
@@ -66,3 +75,95 @@ def test_nb3_keeps_every_svg_of_one_response(tmp_path, monkeypatch) -> None:
         "art_2.svg": b"<svg>2</svg>",
         "art.png": b"png",
     }
+
+
+@pytest.mark.parametrize("bad_data", ["", "%%%not-base64%%%", None])
+def test_nb3_rejects_bad_image_before_writing(bad_data, tmp_path, monkeypatch) -> None:
+    nb3 = load_nb3()
+    output = tmp_path / "art.svg"
+    output.write_bytes(b"keep me")
+    content = [
+        {"type": "image", "mime_type": "image/svg+xml", "data": base64.b64encode(b"new").decode()},
+        {"type": "image", "mime_type": "image/svg+xml", "data": bad_data},
+    ]
+    mock_nb3_response(nb3, monkeypatch, content)
+    monkeypatch.setattr(sys, "argv", ["nb3.py", "svg", "--prompt", "x", "--out", str(output)])
+
+    with pytest.raises(SystemExit, match="base64"):
+        nb3.main()
+
+    assert output.read_bytes() == b"keep me"
+    assert not (tmp_path / "art_2.svg").exists()
+
+
+def test_nb3_validates_all_destinations_before_writing(tmp_path, monkeypatch) -> None:
+    nb3 = load_nb3()
+    existing = tmp_path / "art_2.svg"
+    existing.write_bytes(b"keep me")
+    content = [
+        {"type": "image", "mime_type": "image/svg+xml", "data": base64.b64encode(b"one").decode()},
+        {"type": "image", "mime_type": "image/svg+xml", "data": base64.b64encode(b"two").decode()},
+    ]
+    mock_nb3_response(nb3, monkeypatch, content)
+    monkeypatch.setattr(sys, "argv", ["nb3.py", "svg", "--prompt", "x", "--out", str(tmp_path / "art.svg")])
+
+    with pytest.raises(SystemExit, match="already exists"):
+        nb3.main()
+
+    assert not (tmp_path / "art.svg").exists()
+    assert existing.read_bytes() == b"keep me"
+
+
+def test_nb3_does_not_overwrite_on_repeated_execution(tmp_path, monkeypatch) -> None:
+    nb3 = load_nb3()
+    output = tmp_path / "art.png"
+    content = [{"type": "image", "mime_type": "image/png", "data": base64.b64encode(b"one").decode()}]
+    mock_nb3_response(nb3, monkeypatch, content)
+    monkeypatch.setattr(sys, "argv", ["nb3.py", "generate", "--prompt", "x", "--out", str(output)])
+
+    nb3.main()
+    with pytest.raises(SystemExit, match="already exists"):
+        nb3.main()
+
+    assert output.read_bytes() == b"one"
+
+
+def test_nb3_rejects_input_alias_before_api_call(tmp_path, monkeypatch) -> None:
+    nb3 = load_nb3()
+    input_path = tmp_path / "source.png"
+    input_path.write_bytes(b"source")
+    calls = []
+    monkeypatch.setattr(nb3.urllib.request, "urlopen", lambda *args, **kwargs: calls.append(True))
+    monkeypatch.setenv("GEMINI_API_KEY", "placeholder-not-a-key")
+    output_alias = tmp_path / "nested" / ".." / "source.png"
+    monkeypatch.setattr(sys, "argv", [
+        "nb3.py", "restyle", "--prompt", "x", "--input", str(input_path), "--out", str(output_alias),
+    ])
+
+    with pytest.raises(SystemExit, match="input"):
+        nb3.main()
+
+    assert calls == []
+    assert input_path.read_bytes() == b"source"
+
+
+def test_nb3_rejects_mask_alias_before_api_call(tmp_path, monkeypatch) -> None:
+    nb3 = load_nb3()
+    input_path = tmp_path / "source.png"
+    mask_path = tmp_path / "mask.png"
+    input_path.write_bytes(b"source")
+    mask_path.write_bytes(b"mask")
+    calls = []
+    monkeypatch.setattr(nb3.urllib.request, "urlopen", lambda *args, **kwargs: calls.append(True))
+    monkeypatch.setenv("GEMINI_API_KEY", "placeholder-not-a-key")
+    output_alias = tmp_path / "nested" / ".." / "mask.png"
+    monkeypatch.setattr(sys, "argv", [
+        "nb3.py", "restyle", "--prompt", "x", "--input", str(input_path), "--mask", str(mask_path),
+        "--out", str(output_alias),
+    ])
+
+    with pytest.raises(SystemExit, match="mask"):
+        nb3.main()
+
+    assert calls == []
+    assert mask_path.read_bytes() == b"mask"

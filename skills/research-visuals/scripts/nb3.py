@@ -5,6 +5,7 @@
 
 import argparse
 import base64
+import binascii
 import json
 import os
 import pathlib
@@ -45,6 +46,99 @@ def image_part(path: pathlib.Path, reference_type: str | None = None) -> dict:
   return part
 
 
+def _canonical_path(path: pathlib.Path) -> str:
+  return os.path.normcase(os.path.realpath(os.path.abspath(path)))
+
+
+def _same_file(left: pathlib.Path, right: pathlib.Path) -> bool:
+  try:
+    return os.path.samefile(left, right)
+  except (FileNotFoundError, OSError):
+    return _canonical_path(left) == _canonical_path(right)
+
+
+def _validate_output_argument(output: pathlib.Path, input_path: pathlib.Path | None,
+                              mask_path: pathlib.Path | None) -> None:
+  for label, protected in (("input", input_path), ("mask", mask_path)):
+    if protected and _same_file(output, protected):
+      raise SystemExit(f"--out must differ from {label}: {output}")
+
+
+def _decode_image(item: dict, number: int) -> tuple[str, bytes]:
+  encoded = item.get("data")
+  if not isinstance(encoded, str) or not encoded:
+    raise SystemExit(f"Image output #{number} has empty or invalid base64 data.")
+  try:
+    raw = base64.b64decode(encoded, validate=True)
+  except (binascii.Error, TypeError, ValueError) as exc:
+    raise SystemExit(f"Image output #{number} has invalid base64 data.") from exc
+  if not raw:
+    raise SystemExit(f"Image output #{number} has empty or invalid base64 data.")
+  return str(item.get("mime_type") or "image/png"), raw
+
+
+def _plan_outputs(data: dict, mode: str, output: pathlib.Path) -> list[tuple[pathlib.Path, bytes]]:
+  images = []
+  number = 0
+  for step in data.get("steps") or []:
+    if not isinstance(step, dict) or step.get("type") != "model_output":
+      continue
+    for item in step.get("content") or []:
+      if isinstance(item, dict) and item.get("type") == "image":
+        number += 1
+        images.append(_decode_image(item, number))
+
+  if not images:
+    raise SystemExit("No image returned in response steps.")
+
+  planned = []
+  suffix_counts: dict[str, int] = {}
+  for index, (mime, raw) in enumerate(images, start=1):
+    if mode == "svg":
+      suffix = ".svg" if "svg" in mime else ".png"
+      count = suffix_counts.get(suffix, 0) + 1
+      suffix_counts[suffix] = count
+      base = output if count == 1 else output.with_stem(f"{output.stem}_{count}")
+      destination = base.with_suffix(suffix)
+    else:
+      destination = output if index == 1 else output.with_stem(f"{output.stem}_{index}")
+    planned.append((destination, raw))
+  return planned
+
+
+def _validate_output_paths(outputs: list[tuple[pathlib.Path, bytes]],
+                           input_path: pathlib.Path | None,
+                           mask_path: pathlib.Path | None) -> None:
+  seen = set()
+  for destination, _ in outputs:
+    canonical = _canonical_path(destination)
+    if canonical in seen:
+      raise SystemExit(f"Response produced duplicate output path: {destination}")
+    seen.add(canonical)
+    for label, protected in (("input", input_path), ("mask", mask_path)):
+      if protected and _same_file(destination, protected):
+        raise SystemExit(f"Output must not overwrite {label}: {destination}")
+    if os.path.lexists(destination):
+      raise SystemExit(f"Output file already exists: {destination}")
+
+
+def _write_outputs(outputs: list[tuple[pathlib.Path, bytes]]) -> list[str]:
+  created = []
+  try:
+    for destination, raw in outputs:
+      with destination.open("xb") as stream:
+        created.append(destination)
+        stream.write(raw)
+  except OSError as exc:
+    for destination in reversed(created):
+      try:
+        destination.unlink()
+      except OSError:
+        pass
+    raise SystemExit(f"Unable to write image output: {exc}") from exc
+  return [str(destination) for destination, _ in outputs]
+
+
 def main() -> None:
   ap = argparse.ArgumentParser(description="Call gemini-nano-banana-3 via the Interactions API.")
   ap.add_argument("mode", choices=["generate", "transparent", "svg", "restyle", "upscale"])
@@ -72,6 +166,7 @@ def main() -> None:
     raise SystemExit("upscale requires --size 2K, 4K, or 8K")
   if args.mode == "upscale" and args.prompt:
     raise SystemExit("upscale takes image-only input; omit --prompt")
+  _validate_output_argument(args.out, args.input, args.mask)
 
   inputs = []
   if args.mask:
@@ -141,29 +236,10 @@ def main() -> None:
         continue
       sys.exit(f"Request failed: {e}")
 
+  outputs = _plan_outputs(data, args.mode, args.out)
+  _validate_output_paths(outputs, args.input, args.mask)
   args.out.parent.mkdir(parents=True, exist_ok=True)
-  wrote = []
-  suffix_counts: dict[str, int] = {}
-  for step in data.get("steps") or []:
-    if not isinstance(step, dict) or step.get("type") != "model_output":
-      continue
-    for item in step.get("content") or []:
-      if isinstance(item, dict) and item.get("type") == "image" and item.get("data"):
-        mime = str(item.get("mime_type") or "image/png")
-        raw = base64.b64decode(item["data"])
-        if args.mode == "svg":
-          suffix = ".svg" if "svg" in mime else ".png"
-          count = suffix_counts.get(suffix, 0) + 1
-          suffix_counts[suffix] = count
-          base = args.out if count == 1 else args.out.with_stem(f"{args.out.stem}_{count}")
-          dest = base.with_suffix(suffix)
-        else:
-          dest = args.out if not wrote else args.out.with_stem(f"{args.out.stem}_{len(wrote)+1}")
-        dest.write_bytes(raw)
-        wrote.append(str(dest))
-
-  if not wrote:
-    sys.exit("No image returned in response steps.")
+  wrote = _write_outputs(outputs)
   print("\n".join(wrote))
 
 
